@@ -1,0 +1,150 @@
+name: inicializar
+
+# Convierte un repo recién creado desde erre-template-micro en un servicio: renombra el paquete
+# Java, las clases, el contrato y los nombres del servicio, y abre un PR con el cambio.
+# No se borra a sí mismo (un token de Actions no puede tocar .github/workflows): cuando el servicio
+# ya está inicializado, no hace nada.
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      paquete:
+        description: "Paquete Java, en inglés y minúsculas (negocio → business). Vacío: usa la variable PAQUETE_JAVA"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: inicializar
+  cancel-in-progress: false
+
+jobs:
+  inicializar:
+    name: inicializar
+    # En la plantilla misma no hace nada.
+    if: github.repository != 'erre-sys/erre-template-micro'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write       # subir la rama feature/inicializar
+      pull-requests: write  # abrir el PR
+      actions: write        # lanzar el CI sobre la rama
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: ¿Falta inicializar?
+        id: estado
+        run: |
+          if [ -d src/main/java/ec/com/erre/plantilla ]; then
+            echo "pendiente=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "El servicio ya está inicializado: no hay nada que hacer."
+          fi
+
+      - name: Nombres del servicio
+        if: steps.estado.outputs.pendiente == 'true'
+        id: nombres
+        # Los valores van por variables de entorno, nunca interpolados en el script.
+        env:
+          PAQUETE_ENTRADA: ${{ inputs.paquete }}
+          PAQUETE_VARIABLE: ${{ vars.PAQUETE_JAVA }}
+        run: |
+          REPO="${GITHUB_REPOSITORY#*/}"
+          if [[ ! "$REPO" =~ ^erre-[a-z0-9-]+$ ]]; then
+            echo "::error::El repo '$REPO' no sigue la convención erre-<dominio>."
+            exit 1
+          fi
+          SERVICIO="${REPO#erre-}"
+          PAQUETE="${PAQUETE_ENTRADA:-$PAQUETE_VARIABLE}"
+          if [[ ! "$PAQUETE" =~ ^[a-z][a-z0-9]*$ ]]; then
+            echo "::error::Falta el paquete Java (o no es válido: '$PAQUETE'). OpenTofu lo define como la variable PAQUETE_JAVA del repo; también se puede lanzar este workflow a mano con el campo 'paquete'."
+            exit 1
+          fi
+          {
+            echo "servicio=$SERVICIO"
+            echo "paquete=$PAQUETE"
+            echo "clase=${PAQUETE^}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Servicio: $SERVICIO · paquete: ec.com.erre.$PAQUETE · clase: ${PAQUETE^}Application"
+
+      - name: Renombrar
+        if: steps.estado.outputs.pendiente == 'true'
+        env:
+          SERVICIO: ${{ steps.nombres.outputs.servicio }}
+          PAQUETE: ${{ steps.nombres.outputs.paquete }}
+          CLASE: ${{ steps.nombres.outputs.clase }}
+        run: |
+          set -euo pipefail
+          for raiz in src/main/java src/test/java; do
+            git mv "$raiz/ec/com/erre/plantilla" "$raiz/ec/com/erre/$PAQUETE"
+          done
+          git mv "src/main/java/ec/com/erre/$PAQUETE/PlantillaApplication.java" "src/main/java/ec/com/erre/$PAQUETE/${CLASE}Application.java"
+          git mv "src/test/java/ec/com/erre/$PAQUETE/PlantillaApplicationTests.java" "src/test/java/ec/com/erre/$PAQUETE/${CLASE}ApplicationTests.java"
+          git mv "src/test/java/ec/com/erre/$PAQUETE/TestPlantillaApplication.java" "src/test/java/ec/com/erre/$PAQUETE/Test${CLASE}Application.java"
+          git mv src/main/resources/openapi/plantilla-api.yaml "src/main/resources/openapi/$PAQUETE-api.yaml"
+          git mv -f README.servicio.md README.md
+
+          mapfile -t archivos < <(git ls-files pom.xml Dockerfile README.md src)
+          sed -i \
+            -e "s/ec\.com\.erre\.plantilla/ec.com.erre.$PAQUETE/g" \
+            -e "s/Plantilla/$CLASE/g" \
+            -e "s/plantilla-api/$PAQUETE-api/g" \
+            -e "s/template-micro/$SERVICIO/g" \
+            "${archivos[@]}"
+
+          # Nada de la plantilla debe quedar fuera de .github.
+          if git grep -n -i -e plantilla -e template-micro -- pom.xml Dockerfile README.md src; then
+            echo "::error::Quedaron nombres de la plantilla sin reemplazar (arriba)."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.estado.outputs.pendiente == 'true'
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+
+      - name: Formatear (los nombres nuevos pueden cambiar el largo de las líneas)
+        if: steps.estado.outputs.pendiente == 'true'
+        run: ./mvnw -B -ntp -q spotless:apply
+
+      - name: Abrir el PR y lanzar el CI
+        if: steps.estado.outputs.pendiente == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SERVICIO: ${{ steps.nombres.outputs.servicio }}
+          PAQUETE: ${{ steps.nombres.outputs.paquete }}
+        run: |
+          set -euo pipefail
+          RAMA=feature/inicializar
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$RAMA"
+          git add -A
+          git commit -m "chore: initialize the $SERVICIO service"
+          git push origin "$RAMA"
+
+          cat > cuerpo.md <<CUERPO
+          ## Qué cambia
+
+          Convierte la plantilla en el servicio **$SERVICIO**:
+
+          - Paquete Java \`ec.com.erre.$PAQUETE\` y sus clases.
+          - \`artifactId\`, nombre del servicio, ruta pública \`/api/v1/$SERVICIO\` y clave de SonarCloud.
+          - Contrato \`openapi/$PAQUETE-api.yaml\` y el README del servicio.
+
+          Lo generó el workflow \`inicializar\`. El CI se lanzó a mano sobre esta rama, porque un PR
+          abierto por Actions no lo dispara solo.
+
+          ## Después de mergear
+
+          - [ ] Reemplazar el ejemplo \`notes\` por el primer recurso del servicio (contrato primero).
+          - [ ] Crear el proyecto en SonarCloud y el secreto \`SONAR_TOKEN\`.
+          - [ ] Cuando se vaya a desplegar: entorno \`dev\`, \`DESPLIEGUE_APP_CLIENT_ID\` y \`DESPLIEGUE_APP_KEY\`.
+          CUERPO
+          gh pr create --base develop --head "$RAMA" \
+            --title "chore: inicializa el servicio $SERVICIO" \
+            --body-file cuerpo.md
+          gh workflow run ci.yml --ref "$RAMA"

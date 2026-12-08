@@ -1,0 +1,282 @@
+openapi: 3.1.0
+info:
+  title: erre template-micro API
+  version: 0.1.0
+  description: |
+    Contract of the template-micro service (contract-first: the code and the clients follow this
+    file). It starts with `notes`, the example of the template: replace it with the real resources
+    of the service.
+
+    Conventions:
+    - Every endpoint requires a Keycloak bearer token (realm `erre`). Required permissions are listed
+      in each operation; roles map to permissions in the service.
+    - Nothing is deleted: records are inactivated (`active: false`).
+    - Decimal values and money travel as strings to keep their exact precision (`"2.5"`).
+    - Errors use Problem Details (RFC 9457). `title` and `detail` are user-facing and in Spanish;
+      `code` is a stable identifier for clients.
+  license:
+    name: AGPL-3.0-only
+    url: https://www.gnu.org/licenses/agpl-3.0.html
+servers:
+  - url: /api/v1/template-micro
+    description: |
+      Public path. The Ingress strips this prefix (Traefik StripPrefix), so the service itself
+      serves `/notes`.
+security:
+  - bearerAuth: []
+tags:
+  - name: notes
+    description: Short notes. The example of the template, meant to be replaced.
+paths:
+  /notes:
+    get:
+      tags: [notes]
+      operationId: listNotes
+      summary: List notes, newest first, paginated
+      description: "Requires `notes:read`."
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: One page of notes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [notes]
+      operationId: createNote
+      summary: Create a note
+      description: "Requires `notes:create`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteCreate'
+            example:
+              title: Revisar la cámara de frío
+              body: El termómetro marca 6 °C.
+      responses:
+        '201':
+          description: Note created
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /notes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [notes]
+      operationId: getNote
+      summary: Get one note
+      description: "Requires `notes:read`."
+      responses:
+        '200':
+          description: The note
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NoteNotFound'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  headers:
+    Location:
+      description: Absolute URL of the new resource, with the public prefix
+      schema:
+        type: string
+        format: uri
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Page:
+      name: page
+      in: query
+      description: Zero-based page number.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+  responses:
+    BadRequest:
+      description: Invalid input (code `VALIDATION_FAILED`); `errors` lists each field
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Datos no válidos
+            status: 400
+            detail: Revisa los campos marcados.
+            instance: /api/v1/template-micro/notes
+            code: VALIDATION_FAILED
+            errors:
+              - field: title
+                message: Es obligatorio.
+    Unauthorized:
+      description: Missing or invalid token
+    Forbidden:
+      description: |
+        The token lacks the required permission. A `POST` without any token also returns 403,
+        because CSRF protection runs before authentication for requests without a bearer token.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NoteNotFound:
+      description: No note with that id (code `NOTE_NOT_FOUND`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Nota no encontrada
+            status: 404
+            detail: No existe la nota solicitada.
+            instance: /api/v1/template-micro/notes/0b7e3c1e-5a0d-4c47-9a39-1f3a3c5d7e21
+            code: NOTE_NOT_FOUND
+    UnsupportedMediaType:
+      description: The body is not JSON (code `UNSUPPORTED_MEDIA_TYPE`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Note:
+      type: object
+      additionalProperties: false
+      required: [id, title, createdBy, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 80
+        body:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 500
+        createdBy:
+          type: string
+          description: Username from the token.
+        createdAt:
+          type: string
+          format: date-time
+          description: UTC, ISO-8601.
+    NoteCreate:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 80
+        body:
+          type: string
+          minLength: 1
+          maxLength: 500
+    NotePage:
+      type: object
+      additionalProperties: false
+      required: [content, page]
+      description: Same shape as Spring Data's `PagedModel` (serialization mode `via_dto`).
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Note'
+        page:
+          $ref: '#/components/schemas/PageMetadata'
+    PageMetadata:
+      type: object
+      additionalProperties: false
+      required: [size, number, totalElements, totalPages]
+      properties:
+        size:
+          type: integer
+        number:
+          type: integer
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+    Problem:
+      type: object
+      description: Problem Details (RFC 9457) with a stable `code` and optional field errors.
+      required: [title, status]
+      properties:
+        type:
+          type: string
+          default: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          enum: [VALIDATION_FAILED, NOTE_NOT_FOUND, FORBIDDEN, UNSUPPORTED_MEDIA_TYPE]
+        errors:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, message]
+            properties:
+              field:
+                type: string
+              message:
+                type: string
