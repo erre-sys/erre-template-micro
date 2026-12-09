@@ -42,11 +42,17 @@ jobs:
       # lo pedía a Maven Central y terminaba en 429.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.m2/repository
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
           key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-
             maven-${{ runner.os }}-
+      # El Maven Wrapper descarga Maven de Maven Central sin reintentos, y esa descarga falla a
+      # veces. Queda en la caché (~/.m2/wrapper); si no está, se intenta hasta 3 veces.
+      - name: Preparar Maven (con reintentos)
+        run: for intento in 1 2 3; do ./mvnw -B -q --version && exit 0; echo "::warning::Falló la descarga de Maven (intento $intento de 3)"; sleep 15; done; exit 1
       - name: Compilar, probar y verificar (ArchUnit, Spotless, JaCoCo)
         run: ./mvnw -B -ntp verify
       - name: ¿Hay proyecto en SonarCloud?
@@ -89,11 +95,17 @@ jobs:
       # Solo restaura: la caché la guarda compilar-y-probar, que descarga todo lo que se usa.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.m2/repository
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
           key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-
             maven-${{ runner.os }}-
+      # El Maven Wrapper descarga Maven de Maven Central sin reintentos, y esa descarga falla a
+      # veces. Queda en la caché (~/.m2/wrapper); si no está, se intenta hasta 3 veces.
+      - name: Preparar Maven (con reintentos)
+        run: for intento in 1 2 3; do ./mvnw -B -q --version && exit 0; echo "::warning::Falló la descarga de Maven (intento $intento de 3)"; sleep 15; done; exit 1
       - name: Descargar las dependencias con Maven (usa la caché)
         run: ./mvnw -B -ntp -q dependency:go-offline
       - name: Trivy sobre las dependencias de Maven
