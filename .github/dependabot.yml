@@ -1,3 +1,6 @@
+# Una vez por semana (lunes 08:00, hora de Ecuador). En cada tipo de dependencia, las
+# actualizaciones menores y de parche llegan juntas en un solo PR; las mayores llegan solas,
+# porque pueden romper cosas y se revisan una por una.
 version: 2
 updates:
   - package-ecosystem: maven
@@ -12,8 +15,9 @@ updates:
     commit-message:
       prefix: "chore(deps)"
     groups:
-      spring:
-        patterns: ["org.springframework*"]
+      maven-menores:
+        patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: github-actions
     directory: /
@@ -25,6 +29,10 @@ updates:
       timezone: America/Guayaquil
     commit-message:
       prefix: "ci(deps)"
+    groups:
+      actions-menores:
+        patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: docker
     directory: /
@@ -36,3 +44,7 @@ updates:
       timezone: America/Guayaquil
     commit-message:
       prefix: "build(deps)"
+    groups:
+      docker-menores:
+        patterns: ["*"]
+        update-types: [minor, patch]
