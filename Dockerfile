@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # --- Etapa 1: compilar. Las pruebas ya corrieron en el CI (compilar-y-probar). ---
-FROM eclipse-temurin:25-jdk@sha256:ce2ef9d2d67a68de5e196d4de9d743327c44a10b57fe02ec39f572c652cacfd3 AS construccion
+FROM eclipse-temurin:25-jdk@sha256:eb239215d8ac266fa3bee3a79b24274dcfb53ce7e762d24d2147685435b1aaec AS construccion
 WORKDIR /construccion
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/root/.m2 \
     && java -Djarmode=tools -jar app.jar extract --layers --launcher --destination extraido
 
 # --- Etapa 2: ejecutar. Solo el JRE y la aplicación separada en capas. ---
-FROM eclipse-temurin:25-jre@sha256:4ed132f6832e9804b123e89a849a7b4502756ae64a4ee08ebab939d9d5d0a9fa
+FROM eclipse-temurin:25-jre@sha256:9d77fb5aea608a432ba5d27f56955e785b8f7f2f646672f702d1c662d4de556c
 RUN groupadd --system --gid 10001 app && useradd --system --uid 10001 --gid app --no-create-home app
 WORKDIR /app
 # De lo que menos cambia a lo que más: si solo cambia el código, se reutilizan las capas de dependencias.
