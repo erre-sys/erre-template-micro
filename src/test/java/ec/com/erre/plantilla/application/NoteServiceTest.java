@@ -17,7 +17,8 @@ class NoteServiceTest {
 
     private final Iterator<UUID> ids = List.of(FIRST, SECOND).iterator();
     private final InMemoryNoteRepository repository = new InMemoryNoteRepository();
-    private final NoteService service = new NoteService(repository, ids::next);
+    private final RecordingEventPublisher events = new RecordingEventPublisher();
+    private final NoteService service = new NoteService(repository, events, ids::next);
 
     @Test
     void createsANoteWithANewId() {
@@ -26,6 +27,18 @@ class NoteServiceTest {
         assertThat(created.id()).isEqualTo(FIRST);
         assertThat(created.title()).isEqualTo("Revisar la cámara");
         assertThat(created.body()).isEqualTo("Marca 6 °C");
+    }
+
+    @Test
+    void tellsTheOtherServicesThatTheNoteWasCreated() {
+        service.create(new NewNote("Revisar la cámara", null));
+
+        assertThat(events.published())
+                .containsExactly(
+                        new RecordingEventPublisher.Published(
+                                NoteService.NOTE_CREATED,
+                                1,
+                                new NoteCreated(FIRST, "Revisar la cámara")));
     }
 
     @Test
@@ -57,7 +70,7 @@ class NoteServiceTest {
 
     @Test
     void theDefaultConstructorGeneratesRandomIds() {
-        var withRandomIds = new NoteService(new InMemoryNoteRepository());
+        var withRandomIds = new NoteService(new InMemoryNoteRepository(), events);
 
         var one = withRandomIds.create(new NewNote("Una", null));
         var other = withRandomIds.create(new NewNote("Otra", null));

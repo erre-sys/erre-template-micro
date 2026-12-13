@@ -32,9 +32,39 @@ Si `inicializar` falla porque falta el paquete, se lanza a mano desde **Actions 
 - **Errores**: Problem Details (RFC 9457) con `code` estable y mensajes en español (`messages.properties`).
 - **Seguridad**: tokens de Keycloak (realm `erre`); los roles se traducen a permisos en `Permissions`.
 - **Datos**: PostgreSQL con Flyway; auditoría de quién y cuándo (UTC); Testcontainers en las pruebas.
+- **Eventos**: outbox, aplicación única y DLQ con RabbitMQ (ver abajo).
 - **CI** (`.github/workflows/ci.yml`): `compilar-y-probar` (pruebas, ArchUnit, Spotless, JaCoCo, SonarCloud), `secretos` (gitleaks), `dependencias` (Trivy), `titulo-pr` y `ramas` (Gitflow).
   - SonarCloud se omite, con un aviso, mientras el repo no tenga el secreto `SONAR_TOKEN`.
   - `publicar-imagen` y `proponer-despliegue` solo corren cuando el repo tiene la variable `DESPLIEGUE_APP_CLIENT_ID`, es decir, cuando el servicio ya se despliega.
+
+## Eventos entre servicios (ADR 0031)
+
+Cada servicio nace con lo necesario para publicar y escuchar eventos en el RabbitMQ de su negocio. No hay que copiarlo de otro servicio.
+
+**Publicar.** Se inyecta el puerto `EventPublisher` y se llama a `publish(tipo, versión, datos)` **dentro de la transacción del cambio**; fuera de ella falla. El evento se guarda en la tabla `outbox` junto con el cambio, y `OutboxRelay` lo envía después, en orden, con confirmación de RabbitMQ. Si RabbitMQ está caído, el evento espera en la tabla. Ejemplo: `NoteService` publica `template.note.created`.
+
+**Escuchar.** Se crea un bean que implemente `EventHandler<T>`, con el tipo que atiende y la clase de sus datos. `EventListener` lee la cola del servicio y se lo entrega a su handler. Cada evento se aplica **una sola vez**:
+
+| Caso | Qué pasa |
+|---|---|
+| El mismo evento llega dos veces | `processed_event` lo reconoce por su `id` y no se aplica de nuevo |
+| Llega dos veces al mismo tiempo | El `id` es clave primaria y se inserta primero: la segunda transacción espera a la primera y no aplica nada |
+| El servicio cae después del commit y antes del *ack* | Al reentregarse, ya está en `processed_event` |
+| El handler falla | Toda la transacción se deshace; se reintenta tras 1 s, 5 s y 30 s, y luego va a `<cola>.dlq` |
+| No se puede leer como evento | Va directo a `<cola>.dlq` |
+
+`EventsTest` prueba cada caso contra un PostgreSQL y un RabbitMQ reales (Testcontainers).
+
+**Configuración** (variables de entorno del despliegue):
+
+| Variable | Para qué |
+|---|---|
+| `EVENTS_ENABLED` | `true` para enviar el outbox y escuchar. Apagado (por defecto), los eventos esperan en el outbox |
+| `EVENTS_QUEUE` | La cola del servicio; vacía si no escucha nada |
+| `RABBITMQ_HOST`, `RABBITMQ_VHOST` (`erre`), `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD` | El RabbitMQ del negocio y el usuario del servicio, desde OpenBao |
+| `ERRE_BUSINESS` | El negocio, escrito en cada evento (`erre-dev`) |
+
+El servicio **no declara** exchanges, colas ni bindings: los crea Messaging Topology Operator desde `erre-deploy`. Si falta la cola, el servicio no arranca.
 
 ## El ejemplo `notes`
 
