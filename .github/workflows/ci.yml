@@ -85,6 +85,9 @@ jobs:
 
   dependencias:
     name: dependencias
+    # Después de compilar-y-probar, para restaurar la caché que acaba de guardar (la de esta misma
+    # corrida): ya trae todo lo que el proyecto usa, y no hay que pedírselo a Maven Central (429).
+    needs: compilar-y-probar
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,7 +96,8 @@ jobs:
           distribution: temurin
           java-version-file: .java-version
       # Solo restaura: la caché la guarda compilar-y-probar, que descarga todo lo que se usa.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.m2/repository
@@ -106,8 +110,12 @@ jobs:
       # veces. Queda en la caché (~/.m2/wrapper); si no está, se intenta hasta 3 veces.
       - name: Preparar Maven (con reintentos)
         run: for intento in 1 2 3; do ./mvnw -B -q --version && exit 0; echo "::warning::Falló la descarga de Maven (intento $intento de 3)"; sleep 15; done; exit 1
-      - name: Descargar las dependencias con Maven (usa la caché)
-        run: ./mvnw -B -ntp -q dependency:go-offline
+      # Solo si no llegó la caché exacta de esta corrida. Con el plugin escrito completo, Maven no
+      # consulta Maven Central para saber qué plugin es "dependency" (eso fallaba con 429: "No plugin
+      # found for prefix 'dependency'"); y se intenta hasta 3 veces, con un minuto entre intentos.
+      - name: Descargar lo que falte de las dependencias (solo sin la caché de esta corrida)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: for intento in 1 2 3; do ./mvnw -B -ntp -q org.apache.maven.plugins:maven-dependency-plugin:go-offline && exit 0; echo "::warning::Maven Central no respondió (intento $intento de 3)"; sleep 60; done; exit 1
       - name: Trivy sobre las dependencias de Maven
         # Lee la caché local (~/.m2) y no consulta Maven Central (--offline-scan):
         # evita el límite de peticiones (429) que comparten los runners de GitHub.
