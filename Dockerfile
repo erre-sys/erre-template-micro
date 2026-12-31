@@ -4,13 +4,13 @@
 # La imagen no compila nada: no descarga Maven ni dependencias (Maven Central responde 429 a los
 # runners) y lleva exactamente el mismo .jar que pasó las pruebas, ArchUnit, Spotless y Sonar.
 # En local: ./mvnw package antes de docker build.
-FROM eclipse-temurin:25-jre@sha256:9d77fb5aea608a432ba5d27f56955e785b8f7f2f646672f702d1c662d4de556c AS capas
+FROM eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a AS capas
 WORKDIR /capas
 COPY target/erre-template-micro-*.jar app.jar
 RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination extraido
 
 # --- Etapa 2: ejecutar. Solo el JRE y la aplicación separada en capas. ---
-FROM eclipse-temurin:25-jre@sha256:9d77fb5aea608a432ba5d27f56955e785b8f7f2f646672f702d1c662d4de556c
+FROM eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
 # Los parches de seguridad del sistema salen antes que una imagen nueva de Temurin: se aplican al
 # construir, para que Trivy no frene un despliegue por un paquete ya corregido (como apk upgrade en erre-web).
 RUN apt-get update \
