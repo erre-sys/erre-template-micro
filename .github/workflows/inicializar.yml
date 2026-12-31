@@ -92,6 +92,7 @@ jobs:
             -e "s/Plantilla/$CLASE/g" \
             -e "s/plantilla-api/$PAQUETE-api/g" \
             -e "s/template-micro/$SERVICIO/g" \
+            -e "s/\"plantilla/\"$SERVICIO/g" \
             "${archivos[@]}"
 
           # Nada de la plantilla debe quedar fuera de .github.
